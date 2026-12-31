@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
   }
 
   if (breakdown === 'keyword-insights') {
-    if (provider === 'nexify') {
+    if (provider === 'nexify' || provider === 'perion') {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
     const allowedTags = session.isAdmin ? null : session.allowedTags
@@ -30,9 +30,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(await queryKeywordInsights(allowedTags, from, to))
   }
 
-  // Non-admin users: no nexify, only allowed tags
+  // Non-admin users: no nexify/perion, only allowed tags
   if (!session.isAdmin) {
-    if (provider === 'nexify') {
+    if (provider === 'nexify' || provider === 'perion') {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
     const allowedTags = session.allowedTags
@@ -105,6 +105,65 @@ export async function GET(req: NextRequest) {
         AND report_date <= ${to}
       GROUP BY report_date, report_hour, config_name, domain, market, device, ads_query, source_type, tq_score
       ORDER BY report_date DESC, report_hour ASC, domain ASC
+      LIMIT 10000
+    `
+    return NextResponse.json(data)
+  }
+
+  // ── Perion path ────────────────────────────────────────────────────────────
+  if (provider === 'perion') {
+    if (breakdown === 'trend') {
+      const data = await sql`
+        SELECT report_date::text as report_date,
+               COALESCE(SUM(revenue), 0)::float as revenue,
+               COALESCE(SUM(clicks), 0)::int as clicks,
+               COALESCE(SUM(searches), 0)::int as searches
+        FROM report_data
+        WHERE provider = 'perion'
+          AND breakdown = ${dbBreakdown}
+          AND report_date >= ${from}
+          AND report_date <= ${to}
+        GROUP BY report_date
+        ORDER BY report_date ASC
+      `
+      return NextResponse.json(data)
+    }
+
+    if (breakdown === 'daily') {
+      const data = await sql`
+        SELECT config_name, market, device, ads_query, source_type,
+               COALESCE(SUM(coverage), 0)::float as coverage,
+               COALESCE(SUM(ctr), 0)::float as ctr,
+               COALESCE(SUM(revenue), 0)::float as revenue,
+               COALESCE(SUM(clicks), 0)::int as clicks,
+               COALESCE(SUM(searches), 0)::int as searches
+        FROM report_data
+        WHERE provider = 'perion'
+          AND breakdown = 'daily'
+          AND report_date >= ${from}
+          AND report_date <= ${to}
+        GROUP BY config_name, market, device, ads_query, source_type
+        ORDER BY SUM(revenue) DESC, SUM(searches) DESC
+      `
+      return NextResponse.json(data)
+    }
+
+    // Perion hourly
+    const data = await sql`
+      SELECT report_date::text as report_date, report_hour,
+             config_name, market, device, ads_query, source_type,
+             COALESCE(SUM(coverage), 0)::float as coverage,
+             COALESCE(SUM(ctr), 0)::float as ctr,
+             COALESCE(SUM(revenue), 0)::float as revenue,
+             COALESCE(SUM(clicks), 0)::int as clicks,
+             COALESCE(SUM(searches), 0)::int as searches
+      FROM report_data
+      WHERE provider = 'perion'
+        AND breakdown = 'hourly'
+        AND report_date >= ${from}
+        AND report_date <= ${to}
+      GROUP BY report_date, report_hour, config_name, market, device, ads_query, source_type
+      ORDER BY report_date DESC, report_hour ASC
       LIMIT 10000
     `
     return NextResponse.json(data)

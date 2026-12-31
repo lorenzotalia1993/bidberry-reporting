@@ -7,7 +7,7 @@ import {
 } from 'recharts'
 
 // ── Types ──────────────────────────────────────────────────────────
-type ActiveProvider = 'enki' | 'nexify'
+type ActiveProvider = 'enki' | 'nexify' | 'perion'
 type ActiveView = 'daily' | 'hourly' | 'analytics' | 'keywords'
 
 interface DailyRow {
@@ -55,6 +55,24 @@ interface NexifyDailyRow {
 }
 
 interface NexifyHourlyRow extends NexifyDailyRow {
+  report_date: string
+  report_hour: number
+}
+
+interface PerionDailyRow {
+  config_name: string
+  market: string
+  device: string
+  ads_query: string
+  source_type: string
+  coverage: number
+  ctr: number
+  revenue: number
+  clicks: number
+  searches: number
+}
+
+interface PerionHourlyRow extends PerionDailyRow {
   report_date: string
   report_hour: number
 }
@@ -304,6 +322,11 @@ export default function Dashboard() {
   const [nexifyTrendData, setNexifyTrendData] = useState<TrendRow[]>([])
   const [nexifyLoading, setNexifyLoading] = useState(false)
   const [nexifyFilters, setNexifyFilters] = useState({ domain: '', source: '', device: '', hour: '' })
+  const [perionDailyData, setPerionDailyData] = useState<PerionDailyRow[]>([])
+  const [perionHourlyData, setPerionHourlyData] = useState<PerionHourlyRow[]>([])
+  const [perionTrendData, setPerionTrendData] = useState<TrendRow[]>([])
+  const [perionLoading, setPerionLoading] = useState(false)
+  const [perionFilters, setPerionFilters] = useState({ source: '', device: '', hour: '' })
   const [userInfo, setUserInfo] = useState<UserInfo | null>(null)
   const [keywordInsights, setKeywordInsights] = useState<KeywordInsightRow[]>([])
   const [keywordLoading, setKeywordLoading] = useState(false)
@@ -311,7 +334,7 @@ export default function Dashboard() {
   const [keywordMarketFilter, setKeywordMarketFilter] = useState('')
 
   const providerLabel = (p: ActiveProvider) =>
-    p === 'enki' ? (userInfo?.isAdmin ? 'ENKI' : 'Yahoo') : 'Nexify'
+    p === 'enki' ? (userInfo?.isAdmin ? 'ENKI' : 'Yahoo') : p === 'nexify' ? 'Nexify' : 'Perion'
 
   useEffect(() => {
     fetch('/api/me').then(r => r.ok ? r.json() : null).then(setUserInfo)
@@ -319,14 +342,14 @@ export default function Dashboard() {
 
   // ── Lazy-loading: only fetch what the current view needs ──────
   // Track which datasets have been loaded for the current date range
-  const loadedRef = useRef<{ from: string; to: string; enkiDaily: boolean; enkiHourly: boolean; enkiTrend: boolean; nexifyDaily: boolean; nexifyHourly: boolean; nexifyTrend: boolean }>({
-    from: '', to: '', enkiDaily: false, enkiHourly: false, enkiTrend: false, nexifyDaily: false, nexifyHourly: false, nexifyTrend: false,
+  const loadedRef = useRef<{ from: string; to: string; enkiDaily: boolean; enkiHourly: boolean; enkiTrend: boolean; nexifyDaily: boolean; nexifyHourly: boolean; nexifyTrend: boolean; perionDaily: boolean; perionHourly: boolean; perionTrend: boolean }>({
+    from: '', to: '', enkiDaily: false, enkiHourly: false, enkiTrend: false, nexifyDaily: false, nexifyHourly: false, nexifyTrend: false, perionDaily: false, perionHourly: false, perionTrend: false,
   })
 
   // Reset loaded flags when date range changes
   useEffect(() => {
     if (loadedRef.current.from !== range.from || loadedRef.current.to !== range.to) {
-      loadedRef.current = { from: range.from, to: range.to, enkiDaily: false, enkiHourly: false, enkiTrend: false, nexifyDaily: false, nexifyHourly: false, nexifyTrend: false }
+      loadedRef.current = { from: range.from, to: range.to, enkiDaily: false, enkiHourly: false, enkiTrend: false, nexifyDaily: false, nexifyHourly: false, nexifyTrend: false, perionDaily: false, perionHourly: false, perionTrend: false }
       // Clear stale data to free memory
       setDailyData([])
       setHourlyData([])
@@ -334,6 +357,9 @@ export default function Dashboard() {
       setNexifyDailyData([])
       setNexifyHourlyData([])
       setNexifyTrendData([])
+      setPerionDailyData([])
+      setPerionHourlyData([])
+      setPerionTrendData([])
     }
   }, [range.from, range.to])
 
@@ -394,6 +420,34 @@ export default function Dashboard() {
     finally { setNexifyLoading(false) }
   }, [])
 
+  const fetchPerionDaily = useCallback(async (from: string, to: string) => {
+    if (!from || !to || loadedRef.current.perionDaily) return
+    setPerionLoading(true)
+    try {
+      const res = await fetch(`/api/report-data?${new URLSearchParams({ from, to, breakdown: 'daily', provider: 'perion' })}`)
+      if (res.ok) { setPerionDailyData(await res.json()); loadedRef.current.perionDaily = true }
+    } catch { /* silent */ }
+    finally { setPerionLoading(false) }
+  }, [])
+
+  const fetchPerionTrend = useCallback(async (from: string, to: string) => {
+    if (!from || !to || loadedRef.current.perionTrend) return
+    try {
+      const res = await fetch(`/api/report-data?${new URLSearchParams({ from, to, breakdown: 'trend', provider: 'perion' })}`)
+      if (res.ok) { setPerionTrendData(await res.json()); loadedRef.current.perionTrend = true }
+    } catch { /* silent */ }
+  }, [])
+
+  const fetchPerionHourly = useCallback(async (from: string, to: string) => {
+    if (!from || !to || loadedRef.current.perionHourly) return
+    setPerionLoading(true)
+    try {
+      const res = await fetch(`/api/report-data?${new URLSearchParams({ from, to, breakdown: 'hourly', provider: 'perion' })}`)
+      if (res.ok) { setPerionHourlyData(await res.json()); loadedRef.current.perionHourly = true }
+    } catch { /* silent */ }
+    finally { setPerionLoading(false) }
+  }, [])
+
   // Fetch what the current view needs — lazy per provider+view
   useEffect(() => {
     const { from, to } = range
@@ -420,8 +474,18 @@ export default function Dashboard() {
         fetchNexifyDaily(from, to)
         fetchNexifyTrend(from, to)
       }
+    } else if (activeProvider === 'perion') {
+      if (activeView === 'daily') {
+        fetchPerionDaily(from, to)
+        fetchPerionTrend(from, to)
+      } else if (activeView === 'hourly') {
+        fetchPerionHourly(from, to)
+      } else if (activeView === 'analytics') {
+        fetchPerionDaily(from, to)
+        fetchPerionTrend(from, to)
+      }
     }
-  }, [activeProvider, activeView, range, fetchEnkiDaily, fetchEnkiTrend, fetchEnkiHourly, fetchNexifyDaily, fetchNexifyTrend, fetchNexifyHourly])
+  }, [activeProvider, activeView, range, fetchEnkiDaily, fetchEnkiTrend, fetchEnkiHourly, fetchNexifyDaily, fetchNexifyTrend, fetchNexifyHourly, fetchPerionDaily, fetchPerionTrend, fetchPerionHourly])
 
   const fetchKeywordInsights = useCallback(async (from: string, to: string) => {
     setKeywordLoading(true)
@@ -447,7 +511,7 @@ export default function Dashboard() {
   // Refresh current view data (for periodic refresh / after sync)
   const refreshCurrentView = useCallback(() => {
     // Invalidate loaded flags so fetches actually re-run
-    loadedRef.current = { ...loadedRef.current, enkiDaily: false, enkiHourly: false, enkiTrend: false, nexifyDaily: false, nexifyHourly: false, nexifyTrend: false }
+    loadedRef.current = { ...loadedRef.current, enkiDaily: false, enkiHourly: false, enkiTrend: false, nexifyDaily: false, nexifyHourly: false, nexifyTrend: false, perionDaily: false, perionHourly: false, perionTrend: false }
     const { from, to } = range
     if (activeProvider === 'enki') {
       if (activeView === 'daily' || activeView === 'analytics') {
@@ -455,14 +519,20 @@ export default function Dashboard() {
       } else if (activeView === 'hourly') {
         fetchEnkiHourly(from, to)
       }
-    } else {
+    } else if (activeProvider === 'nexify') {
       if (activeView === 'daily' || activeView === 'analytics') {
         fetchNexifyDaily(from, to); fetchNexifyTrend(from, to)
       } else if (activeView === 'hourly') {
         fetchNexifyHourly(from, to)
       }
+    } else if (activeProvider === 'perion') {
+      if (activeView === 'daily' || activeView === 'analytics') {
+        fetchPerionDaily(from, to); fetchPerionTrend(from, to)
+      } else if (activeView === 'hourly') {
+        fetchPerionHourly(from, to)
+      }
     }
-  }, [activeProvider, activeView, range, fetchEnkiDaily, fetchEnkiTrend, fetchEnkiHourly, fetchNexifyDaily, fetchNexifyTrend, fetchNexifyHourly])
+  }, [activeProvider, activeView, range, fetchEnkiDaily, fetchEnkiTrend, fetchEnkiHourly, fetchNexifyDaily, fetchNexifyTrend, fetchNexifyHourly, fetchPerionDaily, fetchPerionTrend, fetchPerionHourly])
 
   useEffect(() => {
     const id = setInterval(refreshCurrentView, 30 * 60 * 1000)
@@ -686,6 +756,80 @@ export default function Dashboard() {
       .filter(x => x.hours < 24)
     return { nxIncompleteHourly: summary.length > 0, nxHourlySummary: summary }
   }, [nexifyHourlyData])
+
+  // ── Perion derived ─────────────────────────────────────────────
+  const uniquePrSources = useMemo(() => [...new Set(perionDailyData.map(r => r.source_type))].filter(Boolean).sort(), [perionDailyData])
+  const uniquePrHSources = useMemo(() => [...new Set(perionHourlyData.map(r => r.source_type))].filter(Boolean).sort(), [perionHourlyData])
+  const uniquePrHDevices = useMemo(() => [...new Set(perionHourlyData.map(r => r.device))].filter(Boolean).sort(), [perionHourlyData])
+  const uniquePrHHours = useMemo(() => [...new Set(perionHourlyData.map(r => r.report_hour))].sort((a, b) => a - b), [perionHourlyData])
+  const filteredPrDaily = useMemo(() => perionDailyData.filter(r =>
+    (!perionFilters.source || r.source_type === perionFilters.source)
+  ), [perionDailyData, perionFilters.source])
+  const filteredPrHourly = useMemo(() => perionHourlyData.filter(r =>
+    (!perionFilters.source || r.source_type === perionFilters.source) &&
+    (!perionFilters.device || r.device === perionFilters.device) &&
+    (!perionFilters.hour || r.report_hour === Number(perionFilters.hour))
+  ), [perionHourlyData, perionFilters.source, perionFilters.device, perionFilters.hour])
+  const prDailyTotals = useMemo(() => filteredPrDaily.reduce(
+    (acc, r) => ({
+      revenue: acc.revenue + r.revenue, clicks: acc.clicks + r.clicks, searches: acc.searches + r.searches,
+    }),
+    { revenue: 0, clicks: 0, searches: 0 }
+  ), [filteredPrDaily])
+  const prHourlyTotals = useMemo(() => filteredPrHourly.reduce(
+    (acc, r) => ({
+      revenue: acc.revenue + r.revenue, clicks: acc.clicks + r.clicks, searches: acc.searches + r.searches,
+    }),
+    { revenue: 0, clicks: 0, searches: 0 }
+  ), [filteredPrHourly])
+  const prTotals = activeView === 'daily' ? prDailyTotals : prHourlyTotals
+
+  const perionRevenueByDate = useMemo(() =>
+    perionTrendData.map(r => ({ date: r.report_date.slice(5), revenue: r.revenue }))
+  , [perionTrendData])
+
+  const perionTrafficByDate = useMemo(() =>
+    perionTrendData.map(r => ({ date: r.report_date.slice(5), clicks: r.clicks, searches: r.searches }))
+  , [perionTrendData])
+
+  const perionChannelRPCData = useMemo(() => {
+    const byQ: Record<string, { revenue: number; clicks: number }> = {}
+    perionDailyData.forEach(r => {
+      if (!r.ads_query) return
+      if (!byQ[r.ads_query]) byQ[r.ads_query] = { revenue: 0, clicks: 0 }
+      byQ[r.ads_query].revenue += r.revenue
+      byQ[r.ads_query].clicks += r.clicks
+    })
+    return Object.entries(byQ)
+      .filter(([, v]) => v.clicks >= 10)
+      .map(([query, v]) => ({ query, queryShort: query.length > 24 ? query.slice(0, 22) + '…' : query, rpc: v.revenue / v.clicks, revenue: v.revenue, clicks: v.clicks }))
+      .sort((a, b) => b.rpc - a.rpc)
+  }, [perionDailyData])
+
+  const perionChannelRPCWithColors = useMemo(() => {
+    if (!perionChannelRPCData.length) return []
+    const n = perionChannelRPCData.length
+    return perionChannelRPCData.map((q, i) => ({
+      ...q,
+      color: i < n * 0.25 ? '#22c55e' : i >= n * 0.75 ? '#ef4444' : '#10b981',
+    }))
+  }, [perionChannelRPCData])
+
+  const perionPushChannels = useMemo(() => perionChannelRPCWithColors.filter(q => q.color === '#22c55e').slice(0, 5), [perionChannelRPCWithColors])
+  const perionStopChannels = useMemo(() => perionChannelRPCWithColors.filter(q => q.color === '#ef4444').slice(-5).reverse(), [perionChannelRPCWithColors])
+
+  const { prIncompleteHourly, prHourlySummary } = useMemo(() => {
+    const byDate = new Map<string, Set<number>>()
+    for (const r of perionHourlyData) {
+      const d = String(r.report_date)
+      if (!byDate.has(d)) byDate.set(d, new Set())
+      byDate.get(d)!.add(r.report_hour)
+    }
+    const summary = [...byDate.entries()]
+      .map(([date, hours]) => ({ date, hours: hours.size }))
+      .filter(x => x.hours < 24)
+    return { prIncompleteHourly: summary.length > 0, prHourlySummary: summary }
+  }, [perionHourlyData])
 
   return (
     <>
@@ -946,6 +1090,15 @@ export default function Dashboard() {
               >
                 <span className="provider-dot" style={{ background: '#3b82f6' }} />
                 Nexify
+              </button>
+            )}
+            {userInfo?.isAdmin && (
+              <button
+                className={`sidebar-btn ${activeProvider === 'perion' ? 'active' : ''}`}
+                onClick={() => { setActiveProvider('perion'); setSidebarOpen(false) }}
+              >
+                <span className="provider-dot" style={{ background: '#10b981' }} />
+                Perion
               </button>
             )}
 
@@ -1635,6 +1788,248 @@ export default function Dashboard() {
                         <div className="signal-header stop"><div className="signal-dot" style={{ background: '#ef4444' }} />Channels to Stop<span style={{ fontWeight: 400, opacity: 0.7, marginLeft: 4 }}>— low RPC, cut spend</span></div>
                         {nexifyStopChannels.length === 0 ? <div style={{ padding: '16px', color: '#bbb', fontSize: 12 }}>Not enough data</div>
                           : nexifyStopChannels.map((q, i) => (
+                            <div key={i} className="signal-row">
+                              <span className="signal-rank">#{i + 1}</span>
+                              <span className="signal-query">{q.query}</span>
+                              <span className="signal-rpc" style={{ color: '#dc2626' }}>${fmt(q.rpc)}</span>
+                              <span className="signal-meta">{fmtInt(q.clicks)} clk</span>
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </>
+          )}
+
+          {/* ────────────────────────── Perion Daily ─── */}
+          {activeProvider === 'perion' && activeView === 'daily' && (
+            <>
+              <div className="filters">
+                {uniquePrSources.length > 0 && (
+                  <select className="filter-select" value={perionFilters.source} onChange={e => setPerionFilters(f => ({ ...f, source: e.target.value }))}>
+                    <option value="">All Sources</option>
+                    {uniquePrSources.map(v => <option key={v} value={v}>{v}</option>)}
+                  </select>
+                )}
+                {perionFilters.source && (
+                  <button className="filter-clear" onClick={() => setPerionFilters(f => ({ ...f, source: '' }))}>Clear</button>
+                )}
+              </div>
+              <div className="summary">
+                {[
+                  { label: 'Revenue (USD)', value: `$${fmt(prTotals.revenue)}`, amber: true },
+                  { label: 'Clicks', value: fmtInt(prTotals.clicks) },
+                  { label: 'Sessions', value: fmtInt(prTotals.searches) },
+                  { label: 'RPC', value: prTotals.clicks > 0 ? `$${fmt(prTotals.revenue / prTotals.clicks)}` : '—' },
+                ].map(({ label, value, amber }) => (
+                  <div key={label} className="summary-cell">
+                    <span className="summary-label">{label}</span>
+                    <span className={`summary-value${amber ? ' amber' : ''}`}>{value}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr>
+                    <th>Asset</th><th>Market</th><th>Device</th><th>Channel</th>
+                    <th>Source</th><th>Rev (USD)</th><th>Clicks</th><th>Sessions</th>
+                    <th>RPC</th><th>CTR</th><th>Coverage</th>
+                  </tr></thead>
+                  <tbody>
+                    {perionLoading ? (
+                      <tr><td colSpan={11}><div className="state-row"><span className="spinner" />Loading…</div></td></tr>
+                    ) : filteredPrDaily.length === 0 ? (
+                      <tr><td colSpan={11}><div className="state-row">No data for this period</div></td></tr>
+                    ) : filteredPrDaily.map((row, i) => (
+                      <tr key={i}>
+                        <td><span className="config-tag">{row.config_name}</span></td>
+                        <td style={{textAlign:'left',color:'#666',fontSize:12}}>{row.market}</td>
+                        <td style={{textAlign:'left',color:'#666',fontSize:12}}>{row.device}</td>
+                        <td style={{textAlign:'left',fontFamily:"'DM Mono',monospace",fontSize:12,color:'#aaa',maxWidth:180,overflow:'hidden',textOverflow:'ellipsis'}}>{row.ads_query}</td>
+                        <td style={{textAlign:'left',color:'#666',fontSize:12}}>{row.source_type}</td>
+                        <td className="revenue">${fmt(row.revenue)}</td>
+                        <td className="clicks">{fmtInt(row.clicks)}</td>
+                        <td>{fmtInt(row.searches)}</td>
+                        <td style={{color:'#c2800a'}}>{row.clicks > 0 ? `$${fmt(row.revenue / row.clicks)}` : '—'}</td>
+                        <td>{row.ctr ? `${fmt(row.ctr * 100)}%` : '—'}</td>
+                        <td>{row.coverage ? `${fmt(row.coverage * 100)}%` : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+
+          {/* ────────────────────────── Perion Hourly ─── */}
+          {activeProvider === 'perion' && activeView === 'hourly' && (
+            <>
+              {prIncompleteHourly && (
+                <div className="hourly-warning">
+                  Hourly data incomplete — {prHourlySummary.map(x => `${x.date}: ${x.hours}/24h`).join(', ')}. Totals may differ from the daily report.
+                </div>
+              )}
+              <div className="filters">
+                {uniquePrHSources.length > 0 && (
+                  <select className="filter-select" value={perionFilters.source} onChange={e => setPerionFilters(f => ({ ...f, source: e.target.value }))}>
+                    <option value="">All Sources</option>
+                    {uniquePrHSources.map(v => <option key={v} value={v}>{v}</option>)}
+                  </select>
+                )}
+                {uniquePrHDevices.length > 0 && (
+                  <select className="filter-select" value={perionFilters.device} onChange={e => setPerionFilters(f => ({ ...f, device: e.target.value }))}>
+                    <option value="">All Devices</option>
+                    {uniquePrHDevices.map(v => <option key={v} value={v}>{v}</option>)}
+                  </select>
+                )}
+                {uniquePrHHours.length > 0 && (
+                  <select className="filter-select" value={perionFilters.hour} onChange={e => setPerionFilters(f => ({ ...f, hour: e.target.value }))}>
+                    <option value="">All Hours</option>
+                    {uniquePrHHours.map(h => <option key={h} value={h}>{String(h).padStart(2,'0')}:00</option>)}
+                  </select>
+                )}
+                {(perionFilters.source || perionFilters.device || perionFilters.hour) && (
+                  <button className="filter-clear" onClick={() => setPerionFilters({ source: '', device: '', hour: '' })}>Clear</button>
+                )}
+              </div>
+              <div className="summary">
+                {[
+                  { label: 'Revenue (USD)', value: `$${fmt(prTotals.revenue)}`, amber: true },
+                  { label: 'Clicks', value: fmtInt(prTotals.clicks) },
+                  { label: 'Sessions', value: fmtInt(prTotals.searches) },
+                  { label: 'RPC', value: prTotals.clicks > 0 ? `$${fmt(prTotals.revenue / prTotals.clicks)}` : '—' },
+                ].map(({ label, value, amber }) => (
+                  <div key={label} className="summary-cell">
+                    <span className="summary-label">{label}</span>
+                    <span className={`summary-value${amber ? ' amber' : ''}`}>{value}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr>
+                    <th>Date</th><th>Hour</th><th>Asset</th><th>Market</th><th>Device</th>
+                    <th>Channel</th><th>Source</th><th>Rev (USD)</th><th>Clicks</th>
+                    <th>Sessions</th><th>RPC</th><th>CTR</th>
+                  </tr></thead>
+                  <tbody>
+                    {perionLoading ? (
+                      <tr><td colSpan={12}><div className="state-row"><span className="spinner" />Loading…</div></td></tr>
+                    ) : filteredPrHourly.length === 0 ? (
+                      <tr><td colSpan={12}><div className="state-row">No data for this period</div></td></tr>
+                    ) : filteredPrHourly.slice(0, 500).map((row, i) => (
+                      <tr key={i}>
+                        <td style={{fontFamily:"'DM Mono',monospace",textAlign:'left',color:'#666'}}>{String(row.report_date).split('T')[0]}</td>
+                        <td><span className="hour-badge">{String(row.report_hour).padStart(2,'0')}</span></td>
+                        <td style={{textAlign:'left'}}><span className="config-tag">{row.config_name}</span></td>
+                        <td style={{textAlign:'left',color:'#666',fontSize:12}}>{row.market}</td>
+                        <td style={{textAlign:'left',color:'#666',fontSize:12}}>{row.device}</td>
+                        <td style={{textAlign:'left',fontFamily:"'DM Mono',monospace",fontSize:12,color:'#aaa',maxWidth:160,overflow:'hidden',textOverflow:'ellipsis'}}>{row.ads_query}</td>
+                        <td style={{textAlign:'left',color:'#666',fontSize:12}}>{row.source_type}</td>
+                        <td className="revenue">${fmt(row.revenue)}</td>
+                        <td className="clicks">{fmtInt(row.clicks)}</td>
+                        <td>{fmtInt(row.searches)}</td>
+                        <td style={{color:'#c2800a'}}>{row.clicks > 0 ? `$${fmt(row.revenue / row.clicks)}` : '—'}</td>
+                        <td>{row.ctr ? `${fmt(row.ctr * 100)}%` : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+
+          {/* ────────────────────────── Perion Analytics ─── */}
+          {activeProvider === 'perion' && activeView === 'analytics' && (
+            <>
+              {perionTrendData.length === 0 && perionChannelRPCData.length === 0 ? (
+                <div className="analytics-empty">No data for this period</div>
+              ) : (
+                <>
+                  <div className="analytics-grid">
+                    <div className="chart-card">
+                      <div className="chart-title">Revenue Over Time <span style={{color:'#aaa',fontWeight:400,textTransform:'none',letterSpacing:0}}>(USD)</span></div>
+                      <ResponsiveContainer width="100%" height={200}>
+                        <LineChart data={perionRevenueByDate} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#f0efe9" />
+                          <XAxis dataKey="date" tick={{ fontFamily: "'DM Mono',monospace", fontSize: 10, fill: '#aaa' }} tickLine={false} axisLine={false} />
+                          <YAxis tick={{ fontFamily: "'DM Mono',monospace", fontSize: 10, fill: '#aaa' }} tickLine={false} axisLine={false} tickFormatter={v => `$${v.toFixed(0)}`} width={48} />
+                          <Tooltip content={<ChartTooltip valueFormatter={(v) => `$${fmt(v)}`} />} />
+                          <Line type="monotone" dataKey="revenue" name="Revenue" stroke="#10b981" strokeWidth={2} dot={false} />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                    <div className="chart-card">
+                      <div className="chart-title">Traffic Over Time</div>
+                      <div className="legend">
+                        <div className="legend-item"><div className="legend-dot" style={{background:'#1a1a1a'}} /><span className="legend-label">Clicks</span></div>
+                        <div className="legend-item"><div className="legend-dot" style={{background:'#c8c7c0'}} /><span className="legend-label">Sessions</span></div>
+                      </div>
+                      <ResponsiveContainer width="100%" height={200}>
+                        <AreaChart data={perionTrafficByDate} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#f0efe9" />
+                          <XAxis dataKey="date" tick={{ fontFamily: "'DM Mono',monospace", fontSize: 10, fill: '#aaa' }} tickLine={false} axisLine={false} />
+                          <YAxis tick={{ fontFamily: "'DM Mono',monospace", fontSize: 10, fill: '#aaa' }} tickLine={false} axisLine={false} tickFormatter={v => fmtInt(v)} width={48} />
+                          <Tooltip content={<ChartTooltip valueFormatter={(v) => fmtInt(v)} />} />
+                          <Area type="monotone" dataKey="searches" name="Sessions" stroke="#e0dfd9" fill="#f5f4f0" strokeWidth={1.5} />
+                          <Area type="monotone" dataKey="clicks" name="Clicks" stroke="#1a1a1a" fill="#e8e7e2" strokeWidth={2} />
+                        </AreaChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                  {perionChannelRPCWithColors.length > 0 && (
+                    <div className="chart-card full" style={{ marginTop: 16 }}>
+                      <div className="chart-title">Channel RPC Ranking — <span>top {Math.min(perionChannelRPCWithColors.length, 20)} channels by revenue per click</span></div>
+                      <div className="rpc-legend">
+                        <div className="rpc-legend-item"><div className="rpc-legend-swatch" style={{background:'#22c55e'}} />Push (top 25%)</div>
+                        <div className="rpc-legend-item"><div className="rpc-legend-swatch" style={{background:'#10b981'}} />Monitor (mid 50%)</div>
+                        <div className="rpc-legend-item"><div className="rpc-legend-swatch" style={{background:'#ef4444'}} />Stop (bottom 25%)</div>
+                      </div>
+                      <ResponsiveContainer width="100%" height={Math.max(180, Math.min(perionChannelRPCWithColors.length, 20) * 28)}>
+                        <BarChart layout="vertical" data={perionChannelRPCWithColors.slice(0, 20)} margin={{ top: 0, right: 48, bottom: 0, left: 8 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#f5f4f0" horizontal={false} />
+                          <XAxis type="number" tick={{ fontFamily: "'DM Mono',monospace", fontSize: 10, fill: '#aaa' }} tickLine={false} axisLine={false} tickFormatter={v => `$${v.toFixed(3)}`} />
+                          <YAxis type="category" dataKey="queryShort" width={160} tick={{ fontFamily: "'DM Mono',monospace", fontSize: 10, fill: '#666' }} tickLine={false} axisLine={false} />
+                          <Tooltip content={({ active, payload }) => {
+                            if (!active || !payload?.length) return null
+                            const d = payload[0].payload
+                            return (
+                              <div style={{ background: '#fff', border: '1px solid #dddcd8', borderRadius: 4, padding: '8px 12px', fontFamily: "'DM Mono',monospace", fontSize: 12, boxShadow: '0 4px 16px rgba(0,0,0,0.07)', maxWidth: 260 }}>
+                                <div style={{ color: '#555', fontSize: 11, marginBottom: 6, wordBreak: 'break-all' }}>{d.query}</div>
+                                <div style={{ color: '#10b981' }}>RPC: ${fmt(d.rpc)}</div>
+                                <div style={{ color: '#888', fontSize: 11 }}>Revenue: ${fmt(d.revenue)} · Clicks: {fmtInt(d.clicks)}</div>
+                              </div>
+                            )
+                          }} />
+                          <Bar dataKey="rpc" name="RPC" radius={[0, 2, 2, 0]}>
+                            {perionChannelRPCWithColors.slice(0, 20).map((entry, i) => (
+                              <Cell key={i} fill={entry.color} fillOpacity={0.85} />
+                            ))}
+                          </Bar>
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  )}
+                  {(perionPushChannels.length > 0 || perionStopChannels.length > 0) && (
+                    <div className="push-stop-grid">
+                      <div className="signal-card">
+                        <div className="signal-header push"><div className="signal-dot" style={{ background: '#22c55e' }} />Channels to Push<span style={{ fontWeight: 400, opacity: 0.7, marginLeft: 4 }}>— high RPC, scale up</span></div>
+                        {perionPushChannels.length === 0 ? <div style={{ padding: '16px', color: '#bbb', fontSize: 12 }}>Not enough data</div>
+                          : perionPushChannels.map((q, i) => (
+                            <div key={i} className="signal-row">
+                              <span className="signal-rank">#{i + 1}</span>
+                              <span className="signal-query">{q.query}</span>
+                              <span className="signal-rpc" style={{ color: '#16a34a' }}>${fmt(q.rpc)}</span>
+                              <span className="signal-meta">{fmtInt(q.clicks)} clk</span>
+                            </div>
+                          ))}
+                      </div>
+                      <div className="signal-card">
+                        <div className="signal-header stop"><div className="signal-dot" style={{ background: '#ef4444' }} />Channels to Stop<span style={{ fontWeight: 400, opacity: 0.7, marginLeft: 4 }}>— low RPC, cut spend</span></div>
+                        {perionStopChannels.length === 0 ? <div style={{ padding: '16px', color: '#bbb', fontSize: 12 }}>Not enough data</div>
+                          : perionStopChannels.map((q, i) => (
                             <div key={i} className="signal-row">
                               <span className="signal-rank">#{i + 1}</span>
                               <span className="signal-query">{q.query}</span>
